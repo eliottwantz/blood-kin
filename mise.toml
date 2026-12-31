@@ -1,0 +1,18 @@
+[tools]
+"github:anomalyco/blood" = "0.0.27"
+
+[tasks.check]
+description = "Check types and style"
+run = ["blood check", "blood lint"]
+
+[tasks.test]
+description = "Run the tests"
+run = ["blood test", "python3 tests/test_fetch.py"]
+
+[tasks.demo]
+description = "Open a window with every kind of toast"
+run = "blood run demo.main"
+
+[tasks.shots]
+description = "Draw them to build/shots, light and dark"
+run = ["blood build demo.main -o build/demo", "build/demo --shots build/shots"]

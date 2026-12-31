@@ -1,0 +1,145 @@
+/// Every kind of toast, each behind a button. `--shots DIR` draws them to pictures and quits.
+namespace demo
+
+pub enum Msg {
+    Done
+    Busy
+    Hint
+    Bad
+    Long
+    Found
+    Get
+    Part(u64)
+    Ready
+    Later
+    Side
+    Light
+    /// The one message an app needs for its toasts.
+    Toast(toast.Event)
+}
+
+pub struct State {
+    pub toasts: toast.Toasts<Msg> = toast.Toasts.new<Msg>()
+    pub side: toast.Side = .Right
+    pub is_light: bool = false
+    pub gets: bool = false
+}
+
+const UPDATE: str = "update"
+
+priv fn update_toast(part: u64) -> toast.Toast<Msg> {
+    toast.Toast<Msg> { sign: .Ring { part: part.to_f32() / 100.0 }, text: "Downloading 2.0.0", note: "$part%", stay: .Always, close: toast.action("Stop the download", .Later) }
+}
+
+pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Done => s.toasts.tell(toast.done("Copied the link"))
+        .Busy => s.toasts.tell(toast.busy("Sending your review"))
+        .Hint => s.toasts.tell(toast.hint("Finish what you're writing first"))
+        .Bad => s.toasts.tell(toast.Toast<Msg> { act: toast.action("Try again", .Busy), ..toast.bad("Couldn't reach the server") })
+        .Long => s.toasts.put("long", toast.bad("The new version didn't start, so this one is back in its place. Nothing of yours was changed, and it won't be offered again."))
+        .Found => {
+            s.gets = false
+            s.toasts.put(UPDATE, toast.Toast<Msg> { sign: .Symbol { name: "arrow.down.app.fill", ink: .Good }, text: "Example 2.0.0 is out", stay: .Always, more: toast.action("What's new", .Hint), act: toast.action("Download", .Get), close: toast.action("Later", .Later) })
+        }
+        .Get => { s.gets = true; s.toasts.put(UPDATE, update_toast(0)); cmds.after(std.time.millis(60), .Part(2)) }
+        .Part(n) => if s.gets {
+            if n < 100 { s.toasts.put(UPDATE, update_toast(n)); cmds.after(std.time.millis(60), .Part(n + 2)) } else { update(mut s, .Ready, mut cmds) }
+        }
+        .Ready => {
+            s.gets = false
+            s.toasts.put(UPDATE, toast.Toast<Msg> { sign: .Symbol { name: "checkmark.circle.fill", ink: .Good }, text: "Example 2.0.0 is ready", stay: .Always, act: toast.action("Restart", .Later), close: toast.action("When I quit", .Later) })
+        }
+        .Later => { s.gets = false; s.toasts.drop(UPDATE) }
+        .Side => s.side = match s.side { .Left => .Center, .Center => .Right, .Right => .Left }
+        .Light => s.is_light = !s.is_light
+        .Toast(e) => s.toasts.take(e)
+    }
+    s.toasts.run(mut cmds) { move e => .Toast(move e) }
+}
+
+pub fn draw(s: State, mut v: ui.View<Msg>) {
+    let ground = ui.Color.from_rgb(if s.is_light { 0xF4F4F6 } else { 0x18191C }, 1.0)
+    v.stack("root", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ground) }) }) { mut v =>
+        v.col("page", ui.Box { h: .Fill, gap: 8.0, pad: ui.Insets.all(24.0) }) { mut v =>
+            v.row("said", ui.Box { gap: 8.0 }) { mut v =>
+                v.button("done", "Done", .Done)
+                v.button("busy", "Busy", .Busy)
+                v.button("hint", "Hint", .Hint)
+                v.button("bad", "Bad", .Bad)
+                v.button("long", "Long", .Long)
+                v.button("found", "Update", .Found)
+            }
+            v.row("how", ui.Box { gap: 8.0 }) { mut v =>
+                v.button("side", "Move them", .Side)
+                v.button("light", if s.is_light { "Dark" } else { "Light" }, .Light)
+            }
+        }
+        s.toasts.draw(mut v, if s.is_light { toast.Look.light() } else { toast.Look.dark() }, toast.Place { side: s.side }) { move e => .Toast(move e) }
+    }
+}
+
+/// What happens before each picture, and its name.
+priv fn tour(at: u64) -> Option<(Vec<Msg>, str)> {
+    match at {
+        0 => .Some(([.Done], "done"))
+        1 => .Some(([.Busy, .Found], "found"))
+        2 => .Some(([.Toast(.OverClose { key: UPDATE.clone(), on: true }), .Toast(.Tip { seq: 1 })], "tip"))
+        3 => .Some(([.Toast(.Over { key: UPDATE.clone(), on: false }), .Hint, .Get, .Part(42)], "getting"))
+        4 => .Some(([.Ready, .Bad, .Long], "bad"))
+        5 => .Some(([.Side], "left"))
+        6 => .Some(([.Side], "center"))
+        _ => .None
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost } {
+        let args = std.os.args()
+        if args.len() == 2 && args[0] == "--shots" {
+            std.sys.Fs.make_dir_all(args[1]) ?? ()
+            for light in [false, true] { if !shoot(args[1], light) { return 1 } }
+            return 0
+        }
+        ui.app.run("Toasts", 760.0, 420.0, State {}, draw, update)
+    }
+}
+
+/// Draws every step of the tour, without showing a window.
+priv fn shoot(dir: str, light: bool) -> bool needs { ui.WindowHost, std.sys.Stdio } {
+    let s = State { is_light: light }
+    let r = ui.app.Runner.open_headless<ui.app.Main, Msg>()
+    defer r.close()
+    let (at, still): (u64, u64) = (0, 0)
+    while r.next(
+        mut s,
+        { s, mut sh =>
+            sh.window_with(ui.app.MAIN, "Toasts", ui.app.WindowSpec { kind: .Standard { initial_size: ui.Size { w: 760.0, h: 260.0 }, min: .None, toolbar: .None }, theme: if s.is_light { .Light } else { .Dark } })
+            sh.every("next", std.time.millis(16), .Toast(.End { seq: 0 }))
+        },
+        { _w, s, mut v => draw(s, mut v) },
+        { mut s, move msg, mut cmds => update(mut s, move msg, mut cmds) },
+    ) {
+        still += 1
+        if still == 1 {
+            let .Some((all, _)) = tour(at) else { return true }
+            for m in move all {
+                // Nothing moves on by itself in a picture.
+                let is_get = m is .Get
+                let _ = r.send(mut s, ui.app.MAIN, move m, { mut s, move msg, mut cmds => update(mut s, move msg, mut cmds) })
+                if is_get { s.gets = false }
+            }
+            if at == 3 { s.toasts.put(UPDATE, update_toast(42)) }
+        }
+        // By then it has faded in.
+        if still < 45 { continue }
+        still = 0
+        let .Some((_, name)) = tour(at) else { return true }
+        let file = "$dir/$name${if light { "-light" } else { "" }}.png"
+        let ok = false
+        let _ = r.with_window(ui.app.MAIN) { mut w => ok = w.screenshot(file) }
+        if !ok { std.sys.Stdio.eprintln("couldn't write $file"); return false }
+        at += 1
+    }
+    true
+}

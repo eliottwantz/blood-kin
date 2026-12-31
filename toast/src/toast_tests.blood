@@ -1,0 +1,202 @@
+namespace toast
+
+priv enum M { E(Event), Below, Act, More, Stop }
+
+priv struct S { t: Toasts<M> = Toasts<M> {}, got: Vec<str> = [], side: Side = .Right }
+
+priv fn on(mut s: S, move m: M, move cmds: ui.Cmds<M>) -> ui.Cmds<M> {
+    match move m {
+        .E(e) => s.t.take(e)
+        .Below => s.got.push("below")
+        .Act => s.got.push("act")
+        .More => s.got.push("more")
+        .Stop => s.got.push("stop")
+    }
+    s.t.run(mut cmds) { move e => .E(move e) }
+    cmds
+}
+
+priv fn draw(s: S, mut v: ui.View<M>) {
+    v.stack("root", ui.Box { h: .Fill }) { mut v =>
+        v.col("page", ui.Box { h: .Fill }) { mut v =>
+            v.button_box("below", "Below", .Fill, .Fill, ui.StyleId.none(), .Below)
+        }
+        s.t.draw(mut v, Look.dark(), Place { side: s.side }) { move e => .E(move e) }
+    }
+}
+
+priv fn scene() -> ui.Scene<M> { let w = ui.Scene.open<M>(4096, 800.0, 500.0); w.prefer(.Instant); w }
+
+priv fn show(mut w: ui.Scene<M>, s: S) {
+    let sh = ui.FakeShell {}
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+}
+
+priv fn point(mut w: ui.Scene<M>, mut s: S, x: f32, y: f32) { let _ = w.input_with(mut s, .Move { x, y }, draw, on); show(mut w, s) }
+
+priv fn click(mut w: ui.Scene<M>, mut s: S, x: f32, y: f32) {
+    let _ = w.input_with(mut s, .Move { x, y }, draw, on)
+    let _ = w.input_with(mut s, .Down { x, y }, draw, on)
+    let _ = w.input_with(mut s, .Up { x, y }, draw, on)
+    show(mut w, s)
+}
+
+priv fn spot(w: ui.Scene<M>, key: str) -> ui.Rect { w.rect_of(ui.key("root").child("toasts").child(key)) ?? ui.Rect.new(0.0, 0.0, 0.0, 0.0) }
+priv fn part(w: ui.Scene<M>, key: str, at: str) -> ui.Rect { w.rect_of(ui.key("root").child("toasts").child(key).child("card").child("do").child(at)) ?? ui.Rect.new(0.0, 0.0, 0.0, 0.0) }
+
+test "a new toast takes the place of the one with its name, and the old one's time doesn't end it" {
+    let t = Toasts<M> {}
+    t.tell(done("One"))
+    let first = t.last
+    t.tell(bad("Two"))
+    assert t.all.len() == 1 && t.all[0].toast.text == "Two"
+    t.take(.End { seq: first })
+    assert t.has(TOLD)
+    t.take(.End { seq: t.last })
+    assert t.is_empty()
+}
+
+test "none leaves while the pointer is on one of them" {
+    let t = Toasts<M> {}
+    t.put("a", done("A"))
+    let a = t.last
+    t.put("b", done("B"))
+    t.take(.Over { key: "b", on: true })
+    t.take(.End { seq: a })
+    assert t.has("a")
+    // Leaving another one isn't leaving this one.
+    t.take(.Over { key: "a", on: false })
+    assert t.has("a")
+    t.take(.Over { key: "b", on: false })
+    assert !t.has("a") && t.has("b")
+}
+
+test "a toast that goes from under the pointer lets the others leave" {
+    let t = Toasts<M> {}
+    t.put("a", done("A"))
+    let a = t.last
+    t.put("b", done("B"))
+    t.take(.OverClose { key: "b", on: true })
+    t.take(.End { seq: a })
+    t.take(.Close { key: "b" })
+    assert t.is_empty()
+    t.put("c", done("C"))
+    t.take(.End { seq: t.last })
+    assert t.is_empty()
+}
+
+test "a toast that starts again while it's late stays" {
+    let t = Toasts<M> {}
+    t.tell(done("A"))
+    t.take(.Over { key: TOLD, on: true })
+    t.take(.End { seq: t.last })
+    t.tell(done("B"))
+    t.take(.Over { key: TOLD, on: false })
+    assert t.has(TOLD)
+}
+
+test "the oldest makes room, and those that stay don't count" {
+    let t = Toasts<M> {}
+    t.put("stays", Toast<M> { text: "Stays", stay: .Always })
+    for i in 0..MOST + 1 { t.put("k$i", done("$i")) }
+    assert t.has("stays") && !t.has("k0") && t.has("k1") && t.all.len() == MOST + 1
+}
+
+priv fn ms(t: Toast<M>) -> i64 { t.stays_ms() ?? -1 }
+
+test "how long they stay" {
+    assert ms(done("Copied")) == 3500 && ms(bad("Copied")) == 8000 && ms(busy("Sending")) == 30_000
+    assert ms(hint("Finish or cancel your open reply first, then try this again")) > 3500
+    assert ms(Toast<M> { stay: .Always, ..done("A") }) == -1 && ms(Toast<M> { stay: .For { ms: 70 }, ..done("A") }) == 70
+}
+
+test "each toast gets one clock" {
+    let t = Toasts<M> {}
+    let cmds = ui.Cmds.new<M>()
+    t.tell(done("A"))
+    t.put("stays", Toast<M> { text: "Stays", stay: .Always })
+    t.run(mut cmds) { move e => .E(move e) }
+    assert t.all[0].is_timed && t.all[1].is_timed
+    t.tell(done("B"))
+    assert !t.all[0].is_timed
+}
+
+test "the tip only shows for the rest it waited for" {
+    let t = Toasts<M> {}
+    t.tell(done("A"))
+    t.take(.OverClose { key: TOLD, on: true })
+    let first = t.tip_seq
+    t.take(.OverClose { key: TOLD, on: false })
+    t.take(.Tip { seq: first })
+    assert !t.tip_shown
+    t.take(.OverClose { key: TOLD, on: true })
+    t.take(.Tip { seq: first })
+    assert !t.tip_shown
+    t.take(.Tip { seq: t.tip_seq })
+    assert t.tip_shown
+    // Its ✕ may do something else in the new one.
+    t.tell(done("B"))
+    assert !t.tip_shown
+}
+
+test "clicks go to its buttons, not through it, and beside it to what's below" {
+    let (w, s) = (scene(), S {})
+    s.t.put("u", Toast<M> { text: "Ready", stay: .Always, more: action("What's new", .More), act: action("Restart", .Act), close: action("Later", .Stop) })
+    s.t.tell(done("Copied"))
+    show(mut w, s)
+    for k in ["more", "act", "x"] { let r = part(w, "u", k); assert r.w > 0.0; click(mut w, mut s, r.x + r.w / 2.0, r.y + r.h / 2.0) }
+    assert s.got == ["more", "act", "stop"] && s.t.has("u")
+    let r = spot(w, "u")
+    click(mut w, mut s, r.x + 20.0, r.y + r.h / 2.0)
+    assert s.got.len() == 3 && s.t.over == "u"
+    // Left of them, above them, and between them.
+    click(mut w, mut s, r.x - 30.0, r.y + r.h / 2.0)
+    assert s.got.len() == 4 && s.t.over.is_empty()
+    click(mut w, mut s, r.x + 20.0, r.y - 30.0)
+    assert s.got.len() == 5
+    // One that doesn't say what its ✕ does goes away by itself.
+    let x = part(w, TOLD, "x")
+    click(mut w, mut s, x.x + 12.0, x.y + 12.0)
+    assert !s.t.has(TOLD) && s.got.len() == 5
+}
+
+test "they hide nothing below them from screen readers" {
+    let (w, s) = (scene(), S {})
+    show(mut w, s)
+    let before = w.a11y_count()
+    assert before > 0
+    s.t.tell(done("Copied"))
+    show(mut w, s)
+    assert w.a11y_count() > before
+}
+
+test "the tip is above the ✕ and moves nothing" {
+    for side in [Side.Left, .Center, .Right] {
+        let (w, s) = (scene(), S { side })
+        s.t.tell(done("Copied"))
+        show(mut w, s)
+        let (was, x) = (spot(w, TOLD), part(w, TOLD, "x"))
+        point(mut w, mut s, x.x + 12.0, x.y + 12.0)
+        assert s.t.close == TOLD
+        s.t.take(.Tip { seq: s.t.tip_seq })
+        show(mut w, s)
+        assert spot(w, TOLD) == was
+        let tip = w.rect_of(ui.key("root").child("toasts").child(TOLD).child("tip").child("over").child("t")) ?? { assert false; return }
+        assert tip.y + tip.h <= was.y && tip.x < x.x + 12.0 && tip.x + tip.w > x.x + 12.0 && tip.x + tip.w <= 800.0
+    }
+}
+
+test "they are on their side, and long texts wrap" {
+    for side in [Side.Left, .Center, .Right] {
+        let (w, s) = (scene(), S { side })
+        s.t.tell(done("Copied"))
+        show(mut w, s)
+        let r = spot(w, TOLD)
+        assert r.y + r.h == 486.0
+        assert match side { .Left => r.x == 14.0, .Center => std.f32.abs(r.x + r.w / 2.0 - 400.0) < 1.0, .Right => r.x + r.w == 786.0 }
+        s.t.tell(bad("The new version didn't start, so this one is back in its place. Nothing of yours was changed, and it won't be offered again."))
+        show(mut w, s)
+        assert spot(w, TOLD).h > r.h && spot(w, TOLD).w < 520.0
+    }
+}
