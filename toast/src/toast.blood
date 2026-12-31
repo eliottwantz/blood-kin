@@ -1,0 +1,203 @@
+/// What a toast says, and which ones are up.
+///
+/// An app keeps a [[Toasts]] in its state, and has one message of its own that carries an [[Event]]. It passes those to
+/// [[Toasts.take]], calls [[Toasts.run]] after every message, and [[Toasts.draw]] in its window.
+namespace toast
+
+/// The color of a sign.
+@derive(Copy, Eq)
+pub enum Ink { Text, Muted, Good, Bad, Own { color: ui.Color } }
+
+/// What's at the start of a toast.
+@derive(Eq)
+pub enum Sign {
+    None
+    /// An SF Symbol, such as `checkmark.circle.fill`.
+    Symbol { name: str, ink: Ink }
+    /// Something goes on, for who knows how long.
+    Turning
+    /// A ring that fills, from 0 to 1.
+    Ring { part: f32 }
+}
+
+/// How long a toast stays.
+@derive(Copy, Eq, Show)
+pub enum Stay {
+    /// Long enough to read it twice, and longer if it's bad news.
+    Auto
+    /// Until it's closed, or the app drops it.
+    Always
+    For { ms: i64 }
+}
+
+/// Something to do, and the app's message for it.
+pub struct Action<Msg> { pub label: str, pub msg: Msg }
+
+pub fn action<Msg>(label: str, move msg: Msg) -> Option<Action<Msg>> { .Some(Action<Msg> { label: label.clone(), msg: move msg }) }
+
+pub struct Toast<Msg> {
+    pub sign: Sign = .None
+    pub text: str
+    /// Fainter, after the text, in a place that's always as wide: "42%".
+    pub note: str = ""
+    /// Its text and its button are red.
+    pub is_bad: bool = false
+    /// The quiet button.
+    pub more: Option<Action<Msg>> = .None
+    /// The button that stands out.
+    pub act: Option<Action<Msg>> = .None
+    /// What the ✕ does, and what it's called. Without one, it's "Dismiss" and takes the toast away. With one, only the
+    /// app does.
+    pub close: Option<Action<Msg>> = .None
+    pub stay: Stay = .Auto
+}
+
+pub fn done<Msg>(text: str) -> Toast<Msg> { Toast<Msg> { sign: .Symbol { name: "checkmark.circle.fill", ink: .Muted }, text: text.clone() } }
+/// Something has started. What comes of it should take its place.
+pub fn busy<Msg>(text: str) -> Toast<Msg> { Toast<Msg> { sign: .Turning, text: text.clone() } }
+/// Why nothing happened, or what to do first.
+pub fn hint<Msg>(text: str) -> Toast<Msg> { Toast<Msg> { sign: .Symbol { name: "info.circle.fill", ink: .Muted }, text: text.clone() } }
+pub fn bad<Msg>(text: str) -> Toast<Msg> { Toast<Msg> { sign: .Symbol { name: "exclamationmark.triangle.fill", ink: .Bad }, text: text.clone(), is_bad: true } }
+
+/// What happens to the toasts themselves. The app only passes it on.
+@derive(Eq, Show)
+pub enum Event {
+    /// The time of one is over.
+    End { seq: u64 }
+    /// The pointer came to one, or left it.
+    Over { key: str, on: bool }
+    /// The pointer came to its ✕, or left it.
+    OverClose { key: str, on: bool }
+    /// It has rested there long enough to say what the ✕ does.
+    Tip { seq: u64 }
+    /// Its ✕ was clicked, and it has nothing else to do.
+    Close { key: str }
+}
+
+priv struct Item<Msg> {
+    key: str
+    toast: Toast<Msg>
+    seq: u64
+    is_timed: bool = false
+    /// Its time is over, but the pointer is on one of them.
+    is_late: bool = false
+}
+
+/// The toasts that are up. Those that stay are above those that leave by themselves.
+pub struct Toasts<Msg> {
+    priv all: Vec<Item<Msg>> = []
+    priv last: u64 = 0
+    /// The one under the pointer, or "". None leaves meanwhile, so that nothing moves from under it.
+    priv over: str = ""
+    /// The one whose ✕ is under the pointer, or "".
+    priv close: str = ""
+    priv tip_seq: u64 = 0
+    priv tip_waits: bool = false
+    priv tip_shown: bool = false
+}
+
+pub fn Toasts.new<Msg>() -> Toasts<Msg> { Toasts<Msg> {} }
+
+/// The key of what [[Toasts.tell]] shows.
+pub const TOLD: str = "told"
+/// More than this many that leave by themselves don't fit: the oldest makes room.
+pub const MOST: u64 = 5
+/// How long the pointer rests on the ✕ before it says what it does.
+const TIP_WAIT_MS: i64 = 500
+
+/// How long this toast stays, in milliseconds, or nothing if it stays.
+pub fn Toast.stays_ms<Msg>(t: Toast<Msg>) -> Option<i64> {
+    match t.stay {
+        .Always => .None
+        .For { ms } => .Some(std.num.max(ms, 0))
+        .Auto => {
+            if t.sign is .Turning || t.sign is .Ring { .. } { return .Some(30_000) }
+            let read = 2500 + t.text.len().to_i64() * 50
+            .Some(if t.is_bad { std.num.clamp(read * 2, 8000, 20_000) } else { std.num.clamp(read, 3500, 9000) })
+        }
+    }
+}
+
+priv fn Toasts.at<Msg>(t: Toasts<Msg>, key: str) -> Option<u64> {
+    for i in 0..t.all.len() { if t.all[i].key == key { return .Some(i) } }
+    .None
+}
+
+/// Says something, in the place of what was said before.
+pub fn Toasts.tell<Msg>(mut t: Toasts<Msg>, move toast: Toast<Msg>) { t.put(TOLD, move toast) }
+
+/// Shows a toast under a name. It takes the place of the one with that name, and its time starts again.
+pub fn Toasts.put<Msg>(mut t: Toasts<Msg>, key: str, move toast: Toast<Msg>) {
+    t.last += 1
+    let item = Item<Msg> { key: key.clone(), toast: move toast, seq: t.last }
+    if t.at(key) is .Some(i) {
+        // Its label stays when it says the same: a download shows many toasts in a row.
+        if t.close == key && t.all[i].toast.close_label() != item.toast.close_label() { t.leave_close() }
+        t.all[i] = move item
+        return
+    }
+    t.all.push(move item)
+    let leaving: u64 = 0
+    for i in t.all { if !(i.toast.stay is .Always) { leaving += 1 } }
+    if leaving <= MOST { return }
+    for i in t.all { if !(i.toast.stay is .Always) { let oldest = i.key.clone(); t.drop(oldest); return } }
+}
+
+/// Takes one away, if it's there.
+pub fn Toasts.drop<Msg>(mut t: Toasts<Msg>, key: str) {
+    let .Some(i) = t.at(key) else { return }
+    if t.close == key { t.leave_close() }
+    let is_over = t.over == key
+    let _ = t.all.try_remove(i)
+    // It never hears that the pointer left it.
+    if is_over { t.over = ""; t.drop_late() }
+}
+
+pub fn Toasts.has<Msg>(t: Toasts<Msg>, key: str) -> bool { t.at(key).is_some() }
+
+/// The toast with this name.
+pub fn Toasts.get<Msg: std.Clone>(t: Toasts<Msg>, key: str) -> Option<Toast<Msg>> {
+    let .Some(i) = t.at(key) else { return .None }
+    .Some(t.all[i].toast.clone())
+}
+
+pub fn Toasts.is_empty<Msg>(t: Toasts<Msg>) -> bool { t.all.is_empty() }
+
+priv fn Toasts.drop_late<Msg>(mut t: Toasts<Msg>) { t.all.retain { i => !i.is_late } }
+
+priv fn Toasts.leave_close<Msg>(mut t: Toasts<Msg>) { t.close = ""; t.tip_waits = false; t.tip_shown = false }
+
+/// Takes in what happened to the toasts.
+pub fn Toasts.take<Msg>(mut t: Toasts<Msg>, e: Event) {
+    match e {
+        .End { seq } => for i in 0..t.all.len() {
+            if t.all[i].seq != seq { continue }
+            if t.over.is_empty() { let _ = t.all.try_remove(i) } else { t.all[i].is_late = true }
+            return
+        }
+        .Over { key, on } => {
+            if on { t.over = key.clone() } else if t.over == key { t.over = ""; t.leave_close(); t.drop_late() }
+        }
+        .OverClose { key, on } => {
+            if !on { if t.close == key { t.leave_close() }; return }
+            if t.close == key { return }
+            t.over = key.clone()
+            t.close = key.clone()
+            t.tip_seq += 1
+            t.tip_waits = true
+            t.tip_shown = false
+        }
+        .Tip { seq } => if seq == t.tip_seq && !t.close.is_empty() { t.tip_shown = true }
+        .Close { key } => t.drop(key)
+    }
+}
+
+/// Starts the clocks of what's new. `wrap` makes the app's own message of an event.
+pub fn Toasts.run<Msg>(mut t: Toasts<Msg>, mut cmds: ui.Cmds<Msg>, wrap: (move Event) -> Msg) {
+    for i in 0..t.all.len() {
+        if t.all[i].is_timed { continue }
+        t.all[i].is_timed = true
+        if t.all[i].toast.stays_ms() is .Some(ms) { cmds.after(std.time.millis(ms), wrap(.End { seq: t.all[i].seq })) }
+    }
+    if t.tip_waits { t.tip_waits = false; cmds.after(std.time.millis(TIP_WAIT_MS), wrap(.Tip { seq: t.tip_seq })) }
+}

@@ -1,7 +1,7 @@
 /// The look that Oxblood and Ukemi share: buttons, rows, cards, dialogs and what a diff is drawn with.
 Package {
     name: "kin"
-    version: "0.1.0"
+    version: "0.2.0"
     src: "src"
     caps: []
     deps: [Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }]
