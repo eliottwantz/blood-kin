@@ -9,6 +9,8 @@ Toasts for macOS apps written in Blood: small messages in a bottom corner of the
   one of them.
 - What's beside them stays clickable, and nothing below them is hidden from screen readers.
 
+The main inspiration for how they look is [Rex](https://www.superlogical.com/rex).
+
 It works with Blood 0.0.27, on Apple silicon and macOS 15 or later.
 
 ## In an app
