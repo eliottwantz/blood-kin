@@ -135,9 +135,11 @@ test "the tip only shows for the rest it waited for" {
     assert !t.tip_shown
     t.take(.Tip { seq: t.tip_seq })
     assert t.tip_shown
-    // Its ✕ may do something else in the new one.
+    // It stays while its ✕ does the same, and goes when it does something else.
     t.tell(done("B"))
-    assert !t.tip_shown
+    assert t.tip_shown
+    t.tell(Toast<M> { close: action("Stop", .Stop), ..done("C") })
+    assert !t.tip_shown && t.close.is_empty()
 }
 
 test "clicks go to its buttons, not through it, and beside it to what's below" {

@@ -18,7 +18,7 @@ It works with Blood 0.0.27, on Apple silicon and macOS 15 or later.
 Add it to `package.blood`, and run `blood pkg lock`:
 
 ```blood
-Dep { name: "toast", source: .Git { url: "https://github.com/eliottwantz/blood-toast.git", tag: "v0.1.0", path: "toast" } }
+Dep { name: "toast", source: .Git { url: "https://github.com/eliottwantz/blood-toast.git", tag: "v0.1.1", path: "toast" } }
 ```
 
 The app keeps the toasts in its state, and has one message for what happens to them:

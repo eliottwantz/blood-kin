@@ -131,8 +131,8 @@ pub fn Toasts.put<Msg>(mut t: Toasts<Msg>, key: str, move toast: Toast<Msg>) {
     t.last += 1
     let item = Item<Msg> { key: key.clone(), toast: move toast, seq: t.last }
     if t.at(key) is .Some(i) {
-        // Its ✕ may do something else now.
-        if t.close == key { t.leave_close() }
+        // Its label stays when it says the same: a download shows many toasts in a row.
+        if t.close == key && t.all[i].toast.close_label() != item.toast.close_label() { t.leave_close() }
         t.all[i] = move item
         return
     }

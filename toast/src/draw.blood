@@ -116,7 +116,7 @@ priv fn capsule<Msg: std.Clone + std.Storable>(i: Item<Msg>, close: str, mut v: 
     } }
 }
 
-priv fn Toast.close_label<Msg>(t: Toast<Msg>) -> str { if t.close is .Some(a) { a.label.clone() } else { "Dismiss" } }
+fn Toast.close_label<Msg>(t: Toast<Msg>) -> str { if t.close is .Some(a) { a.label.clone() } else { "Dismiss" } }
 
 /// What the ✕ does, above it. It takes no room, so nothing moves for it.
 priv fn tip<Msg>(label: str, mut v: ui.View<Msg>, look: Look) {
