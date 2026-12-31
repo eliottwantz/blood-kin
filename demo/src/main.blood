@@ -1,0 +1,155 @@
+/// Every piece in Oxblood's and Ukemi's colors. `--shots DIR` draws them to pictures and quits.
+namespace demo
+
+@derive(Copy, Eq)
+pub enum Msg {
+    Flip
+    Pick(u64)
+    Light
+    Jump(f32)
+    Tick
+}
+
+@derive(Copy)
+pub struct State {
+    pub on: bool = true
+    pub at: u64 = 0
+    pub part: f32 = 0.2
+    pub is_light: bool = false
+}
+
+pub fn update(mut s: State, move msg: Msg) {
+    match move msg {
+        .Flip => s.on = !s.on
+        .Pick(n) => s.at = n
+        .Light => s.is_light = !s.is_light
+        .Jump(y) => s.part = y
+        .Tick => {}
+    }
+}
+
+priv fn hex(c: u32) -> ui.Color { ui.Color.from_rgb(c, 1.0) }
+
+/// Close to what the apps have. Their own files have the real ones.
+priv fn red(light: bool) -> kin.Theme {
+    let blood = hex(0xC8203A)
+    let (hot, low) = (hex(0xDB2E49), hex(0xA81830))
+    if light {
+        return kin.Theme { is_light: true, side: hex(0xEDE8EC), page: hex(0xFFFFFF), panel: hex(0xF6F3F5), field: hex(0xE2DBE0), raised: hex(0xEAE5E9), hover: hex(0xE0D8DE), pressed: hex(0xD4CBD2), line: hex(0xE1DADF), rim: hex(0xCDC4CB), text: hex(0x211B21), muted: hex(0x625862), faint: hex(0x7C717C), accent: blood, accent_hover: hot, accent_pressed: low, picked: blood.with_alpha(0.22), picked_hover: blood.with_alpha(0.28), off: hex(0xCDC4CB), box_edge: hex(0xA79BA5), hint: hex(0xE0D8DE), hint_rim: hex(0xBBB0B9), good: hex(0x187A4B), bad: hex(0xBF2338) }
+    }
+    kin.Theme { is_light: false, side: hex(0x080609), page: hex(0x151217), panel: hex(0x1D1A21), field: hex(0x231F28), raised: hex(0x27222C), hover: hex(0x2D2832), pressed: hex(0x38313E), line: hex(0x2C2731), rim: hex(0x3A3440), text: hex(0xECE7EB), muted: hex(0xA39AA3), faint: hex(0x7C737D), accent: blood, accent_hover: hot, accent_pressed: low, picked: blood.with_alpha(0.22), picked_hover: blood.with_alpha(0.28), off: hex(0x3A3440), box_edge: hex(0x5A5061), hint: hex(0x2D2832), hint_rim: hex(0x4A4150), good: hex(0x4CC38A), bad: hex(0xF2707A) }
+}
+
+priv fn blue(light: bool) -> kin.Theme {
+    let deep = hex(0x2F7DBD)
+    let (hot, low) = (hex(0x3A8DD0), hex(0x276A9F))
+    if light {
+        return kin.Theme { is_light: true, side: hex(0xE8EBEF), page: hex(0xFFFFFF), panel: hex(0xF4F6F8), field: hex(0xDDE2E8), raised: hex(0xE6EAEF), hover: hex(0xD9DEE5), pressed: hex(0xCCD3DC), line: hex(0xDDE1E7), rim: hex(0xC5CDD7), text: hex(0x1B2027), muted: hex(0x505A66), faint: hex(0x667080), accent: deep, accent_hover: hot, accent_pressed: low, picked: hex(0xD3E5F7), picked_hover: hex(0xD3E5F7), off: hex(0xC0C8D2), box_edge: hex(0x8E97A3), hint: hex(0xFFFFFF), hint_rim: hex(0xC5CDD7), good: hex(0x14744A), bad: hex(0xBC2C3B) }
+    }
+    kin.Theme { is_light: false, side: hex(0x07080A), page: hex(0x14161A), panel: hex(0x1B1E24), field: hex(0x20242B), raised: hex(0x252A32), hover: hex(0x2B3038), pressed: hex(0x343A44), line: hex(0x262A31), rim: hex(0x363C46), text: hex(0xE6E9EE), muted: hex(0x9AA3AF), faint: hex(0x6C7683), accent: deep, accent_hover: hot, accent_pressed: low, picked: hex(0x17334D), picked_hover: hex(0x17334D), off: hex(0x3A404A), box_edge: hex(0x4C5560), hint: hex(0x2D323B), hint_rim: hex(0x474F5B), good: hex(0x4CC38A), bad: hex(0xF2707A) }
+}
+
+const W: f32 = 1120.0
+const H: f32 = 700.0
+
+priv fn app(s: State, mut v: ui.View<Msg>, key: str, name: str, t: kin.Theme) {
+    let w = W / 2.0
+    v.row(key, ui.Box { w: .Fixed(w), h: .Fill, pad: ui.Insets { top: kin.GAP, right: kin.GAP, bottom: kin.GAP }, style: v.style(ui.Style { bg: .Some(t.side) }) }) { mut v =>
+        v.col("side", ui.Box { w: .Fixed(140.0), h: .Fill, pad: ui.Insets.xy(kin.ROW_IN, 44.0) }) { mut v =>
+            let names = ["Overview", "Files", "Commits", "Checks"]
+            for i in 0..names.len() {
+                v.row_ix(i, ui.Box { h: .Fixed(30.0), align: .Center, style: v.style(t.row_style(s.at == i, 10.0 + kin.ROW_IN)) }) { mut v =>
+                    v.on_click(.Pick(i))
+                    v.text("t", names[i], v.style(ui.Style { font: ui.Font.sized(12.5, ui.FACE_MEDIUM), color: .Some(t.text) }))
+                }
+            }
+        }
+        v.col("page", ui.Box { h: .Fill, gap: 16.0, style: v.style(ui.Style { pad: ui.Insets.all(18.0), ..t.page_style(true) }) }) { mut v =>
+            v.row("top", ui.Box { gap: 4.0, align: .Center }) { mut v =>
+                v.text("t", name, v.style(ui.Style { font: ui.Font.sized(16.0, ui.FACE_SEMIBOLD), color: .Some(t.text) }))
+                v.space()
+                kin.tool(mut v, "light", if s.is_light { "moon" } else { "sun.max" }, "Light or dark", kin.Tool {}, t, .Light)
+                kin.tool(mut v, "two", "rectangle.split.2x1", "Side by side", kin.Tool { lit: .Some(s.on) }, t, .Flip)
+                kin.tool(mut v, "off", "arrow.clockwise", "Refresh", kin.Tool { on: false }, t, .Tick)
+            }
+            v.row("tabs", ui.Box { gap: 4.0 }) { mut v =>
+                let names = ["Overview", "Files", "Commits"]
+                for i in 0..names.len() { kin.tab(mut v, i, names[i], s.at == i, t, .Pick(i)) }
+            }
+            v.row("push", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                kin.button(mut v, "a", "Merge", kin.Button { tone: .Strong }, t, .Tick)
+                kin.button(mut v, "b", "Review", kin.Button {}, t, .Tick)
+                kin.button(mut v, "c", "Cancel", kin.Button { tone: .Quiet }, t, .Tick)
+                kin.button(mut v, "d", "Off", kin.Button { on: false }, t, .Tick)
+            }
+            v.row("small", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                kin.button(mut v, "a", "Low", kin.Button { size: .Low }, t, .Tick)
+                kin.button(mut v, "b", "Tiny", kin.Button { size: .Tiny }, t, .Tick)
+                kin.chip(mut v, "c", "Open", t.good)
+                kin.chip(mut v, "d", "Failed", t.bad)
+                kin.tick(mut v, "e", true, t)
+                kin.tick(mut v, "f", false, t)
+                kin.counts(mut v, 128, 40, t)
+            }
+            kin.group(mut v, "set", "Settings", t) { mut v =>
+                kin.setting(mut v, "a", "Side by side", "What was on the left, what became of it on the right.", t) { mut v => kin.switch(mut v, "sw", "Side by side", s.on, t, .Flip) }
+                kin.setting(mut v, "b", "Colors", "", t) { mut v => kin.segments(mut v, "pick", t) { mut v => for i in 0..3 { kin.segment(mut v, "$i", ["System", "Light", "Dark"][i], s.at == i, t, .Pick(i)) } } }
+            }
+            v.row("diff", ui.Box { h: .Fixed(150.0) }) { mut v =>
+                v.col("l", ui.Box { h: .Fill }) { _v => }
+                v.canvas_static("r", ui.Size { w: kin.RIBBON_W, h: 150.0 }) { mut c =>
+                    kin.ribbon(mut c, (12.0, 12.0), (12.0, 52.0), 150.0, kin.Ribbon { fill: t.good.with_alpha(0.2), edge: t.good })
+                    kin.ribbon(mut c, (70.0, 130.0), (100.0, 120.0), 150.0, kin.Ribbon { fill: t.bad.with_alpha(0.2), edge: t.bad, strong: true })
+                }
+                v.col("m", ui.Box { h: .Fill }) { _v => }
+                kin.map(mut v, "map", kin.Span { total: 900.0, at: s.part * 750.0, h: 150.0 }, [kin.Mark { top: 80.0, tall: 40.0, ink: t.good }, kin.Mark { top: 500.0, tall: 90.0, ink: t.bad }], t) { y => .Jump(y) }
+            }
+        }
+    }
+}
+
+pub fn draw(s: State, mut v: ui.View<Msg>) {
+    let (r, b) = (red(s.is_light), blue(s.is_light))
+    v.col("root", ui.Box { h: .Fill }) { mut v =>
+        kin.hint(mut v, "Side by side", "S", ui.Rect.new(484.0, 26.0, 28.0, 28.0), ui.Size { w: W, h: H }, r)
+        v.row("apps", ui.Box { h: .Fill }) { mut v => app(s, mut v, "red", "Oxblood", r); app(s, mut v, "blue", "Ukemi", b) }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost } {
+        let args = std.os.args()
+        if args.len() == 2 && args[0] == "--shots" {
+            std.sys.Fs.make_dir_all(args[1]) ?? ()
+            for light in [false, true] { if !shoot(args[1], light) { return 1 } }
+            return 0
+        }
+        ui.app.run("Kin", W, H, State {}, draw, { mut s, move msg, mut _cmds => update(mut s, move msg) })
+    }
+}
+
+/// Draws the window without showing it.
+priv fn shoot(dir: str, light: bool) -> bool needs { ui.WindowHost, std.sys.Stdio } {
+    let s = State { is_light: light }
+    let r = ui.app.Runner.open_headless<ui.app.Main, Msg>()
+    defer r.close()
+    let still: u64 = 0
+    while r.next(
+        mut s,
+        { s, mut sh =>
+            sh.window_with(ui.app.MAIN, "Kin", ui.app.WindowSpec { kind: .Standard { initial_size: ui.Size { w: W, h: H }, min: .None, toolbar: .None }, theme: if s.is_light { .Light } else { .Dark } })
+            sh.every("next", std.time.millis(16), .Tick)
+        },
+        { _w, s, mut v => draw(s, mut v) },
+        { mut s, move msg, mut _cmds => update(mut s, move msg) },
+    ) {
+        still += 1
+        if still < 20 { continue }
+        let file = "$dir/pieces${if light { "-light" } else { "" }}.png"
+        let ok = false
+        let _ = r.with_window(ui.app.MAIN) { mut w => ok = w.screenshot(file) }
+        if !ok { std.sys.Stdio.eprintln("couldn't write $file") }
+        return ok
+    }
+    false
+}

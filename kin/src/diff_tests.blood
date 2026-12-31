@@ -1,0 +1,27 @@
+namespace kin
+
+priv fn mark(top: f32, tall: f32, loud: bool) -> Mark { Mark { top, tall, ink: ui.Color.clear(), loud } }
+
+test "marks keep their place on the map, and small ones can still be seen" {
+    let got = map_marks(Span { total: 1000.0, at: 0.0, h: 100.0 }, [mark(100.0, 200.0, false), mark(500.0, 1.0, false)])
+    assert got == [(0, 10.0, 20.0), (1, 50.0, 3.0)]
+}
+
+test "a file that fits isn't stretched over the map" {
+    assert map_marks(Span { total: 50.0, at: 0.0, h: 100.0 }, [mark(20.0, 10.0, false)]) == [(0, 20.0, 10.0)]
+}
+
+test "marks that would touch are one, unless one is loud" {
+    let near = map_marks(Span { total: 1000.0, at: 0.0, h: 100.0 }, [mark(100.0, 10.0, false), mark(120.0, 10.0, false)])
+    assert near.len() == 1
+    let loud = map_marks(Span { total: 1000.0, at: 0.0, h: 100.0 }, [mark(100.0, 10.0, false), mark(120.0, 10.0, true)])
+    assert loud.len() == 2 && loud[1].1 >= loud[0].1 + loud[0].2
+}
+
+test "nothing is drawn past the end of the map" {
+    assert map_marks(Span { total: 1000.0, at: 0.0, h: 100.0 }, [mark(995.0, 5.0, false)]).is_empty()
+}
+
+test "a file's icon goes by its name" {
+    assert icon_of("Dockerfile") != 0 && icon_of("x.test.ts") != icon_of("x.ts") && icon_of("A.RS") == icon_of("b.rs") && icon_of("what.ever") == 0
+}

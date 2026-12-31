@@ -1,0 +1,68 @@
+/// The colors an app gives its pieces. Shapes and sizes are the same in every app, so they're here and not in the theme.
+namespace kin
+
+/// What every piece is drawn with. An app makes one for a dark window and one for a light one.
+@derive(Eq)
+pub struct Theme {
+    pub is_light: bool
+    /// Behind the sidebar and around the page.
+    pub side: ui.Color
+    pub page: ui.Color
+    /// Cards on the page, and what opens over the window.
+    pub panel: ui.Color
+    /// What you type in, on any background.
+    pub field: ui.Color
+    /// A button, and a row under the pointer.
+    pub raised: ui.Color
+    pub hover: ui.Color
+    pub pressed: ui.Color
+    /// Between two parts, and around what opens over the window.
+    pub line: ui.Color
+    pub rim: ui.Color
+    pub text: ui.Color
+    pub muted: ui.Color
+    pub faint: ui.Color
+    /// The app's own color, with white text on it.
+    pub accent: ui.Color
+    pub accent_hover: ui.Color
+    pub accent_pressed: ui.Color
+    /// A row that's picked.
+    pub picked: ui.Color
+    pub picked_hover: ui.Color
+    /// A switch that's off, and the edge of a box that isn't ticked.
+    pub off: ui.Color
+    pub box_edge: ui.Color
+    /// The label of a button, and around it.
+    pub hint: ui.Color
+    pub hint_rim: ui.Color
+    /// Lines that came, and lines that went.
+    pub good: ui.Color
+    pub bad: ui.Color
+}
+
+const WHITE: ui.Color = ui.Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 }
+
+/// Around the page, beside the sidebar.
+pub const GAP: f32 = 8.0
+/// The strip with the window's own buttons.
+pub const TOP_H: f32 = 52.0
+/// Between a row's round background and the sides of its list.
+pub const ROW_IN: f32 = 6.0
+pub const PAGE_RADIUS: f32 = 12.0
+
+/// The page. Beside the sidebar it has round corners, which cut off what's in it. Alone it fills the window.
+pub fn Theme.page_style(t: Theme, beside: bool) -> ui.Style { if beside { ui.Style { bg: .Some(t.page), radius: PAGE_RADIUS, clip_children: true } } else { ui.Style { bg: .Some(t.page) } } }
+
+/// A card on the page.
+pub fn Theme.card_style(t: Theme) -> ui.Style { ui.Style { bg: .Some(t.panel), radius: 10.0, clip_children: true } }
+
+/// What opens in the middle of the window.
+pub fn Theme.sheet_style(t: Theme) -> ui.Style { ui.Style { bg: .Some(t.panel), radius: 12.0, border_w: 1.0, border: .Some(t.rim), shadow_blur: 30.0, shadow_dy: 10.0, shadow_alpha: 0.5 } }
+
+/// A row of a list: round, and lit under the pointer. Its text starts `pad` points from the side of the list.
+pub fn Theme.row_style(t: Theme, on: bool, pad: f32) -> ui.Style {
+    ui.Style { pad: ui.Insets.xy(pad - ROW_IN, 0.0), radius: 7.0, bg: .Some(if on { t.picked } else { ui.Color.clear() }), hover_bg: .Some(if on { t.picked_hover } else { t.raised }) }
+}
+
+/// What you type in.
+pub fn Theme.field_style(t: Theme) -> ui.Style { ui.Style { bg: .Some(t.field), radius: 7.0, color: .Some(t.text), font: ui.Font.sized(12.5, ui.FACE_REGULAR) } }

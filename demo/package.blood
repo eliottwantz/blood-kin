@@ -1,0 +1,11 @@
+/// A window that shows every piece in both apps' colors, and draws it to pictures with `--shots DIR`.
+Package {
+    name: "demo"
+    src: "src"
+    entry: "demo.main"
+    deps: [
+        Dep { name: "kin" }
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+        Dep { name: "ui.app", source: .Blood, allow_ffi: true }
+    ]
+}
