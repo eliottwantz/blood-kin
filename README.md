@@ -17,14 +17,14 @@ A piece belongs here once both apps have it. What only one of them has stays in 
 Toasts are a package of their own, [`toast`](toast/README.md), which doesn't need `kin`. Their colors come from the app
 too.
 
-It works with Blood 0.0.29, on Apple silicon and macOS 15 or later.
+It works with Blood 0.0.30, on Apple silicon and macOS 15 or later.
 
 ## In an app
 
 Add it to `package.blood`, and run `blood pkg lock`:
 
 ```blood
-Dep { name: "kin", source: .Git { url: "https://github.com/eliottwantz/blood-kin.git", tag: "v0.2.1", path: "kin" }, allow_ffi: true }
+Dep { name: "kin", source: .Git { url: "https://github.com/eliottwantz/blood-kin.git", tag: "v0.2.2", path: "kin" }, allow_ffi: true }
 ```
 
 Then make a theme and draw with it. [The demo](demo/src/main.blood) has one for each app, and every piece:

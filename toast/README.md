@@ -11,14 +11,14 @@ Toasts for macOS apps written in Blood: small messages in a bottom corner of the
 
 The main inspiration for how they look is [Rex](https://www.superlogical.com/rex).
 
-It needs nothing else from blood-kin. It works with Blood 0.0.29, on Apple silicon and macOS 15 or later.
+It needs nothing else from blood-kin. It works with Blood 0.0.30, on Apple silicon and macOS 15 or later.
 
 ## In an app
 
 Add it to `package.blood`, and run `blood pkg lock`:
 
 ```blood
-Dep { name: "toast", source: .Git { url: "https://github.com/eliottwantz/blood-kin.git", tag: "v0.2.1", path: "toast" }, allow_ffi: true }
+Dep { name: "toast", source: .Git { url: "https://github.com/eliottwantz/blood-kin.git", tag: "v0.2.2", path: "toast" }, allow_ffi: true }
 ```
 
 The app keeps the toasts in its state, and has one message for what happens to them:
