@@ -24,7 +24,7 @@ It works with Blood 0.0.30, on Apple silicon and macOS 15 or later.
 Add it to `package.blood`, and run `blood pkg lock`:
 
 ```blood
-Dep { name: "kin", source: .Git { url: "https://github.com/eliottwantz/blood-kin.git", tag: "v0.2.2", path: "kin" }, allow_ffi: true }
+Dep { name: "kin", source: .Git { url: "https://github.com/eliottwantz/blood-kin.git", tag: "v0.3.0", path: "kin" }, allow_ffi: true }
 ```
 
 Then make a theme and draw with it. [The demo](demo/src/main.blood) has one for each app, and every piece:

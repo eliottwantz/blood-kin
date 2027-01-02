@@ -4,12 +4,15 @@ namespace toast
 /// The colors, which the app can take from its own theme.
 @derive(Eq)
 pub struct Look {
+    /// Of the glass, before the color of what it says tints it.
     pub ground: ui.Color
     pub text: ui.Color
     pub muted: ui.Color
-    /// Of a ring, and of the button that stands out.
+    /// Of good news, and of the button that stands out on a toast without a color of its own.
     pub good: ui.Color
     pub bad: ui.Color
+    /// Of news, and of what's going on. Without one, it's Rex's blue.
+    pub info: Option<ui.Color> = .None
     /// Behind the label of the ✕.
     pub tip: ui.Color
     pub is_light: bool
@@ -17,8 +20,8 @@ pub struct Look {
 
 priv fn hex(c: u32) -> ui.Color { ui.Color.from_rgb(c, 1.0) }
 
-pub fn Look.dark() -> Look { Look { ground: hex(0x292B30), text: hex(0xE9E9EC), muted: hex(0x9FA1A9), good: hex(0x4CC38A), bad: hex(0xF2707A), tip: hex(0x33363C), is_light: false } }
-pub fn Look.light() -> Look { Look { ground: hex(0xFFFFFF), text: hex(0x1D1D21), muted: hex(0x5B5D66), good: hex(0x15764A), bad: hex(0xBD283A), tip: hex(0xFFFFFF), is_light: true } }
+pub fn Look.dark() -> Look { Look { ground: hex(0x222325), text: hex(0xE6EDF3), muted: hex(0x9FA1A9), good: hex(0x4ADE80), bad: hex(0xFF6761), tip: hex(0x33363C), is_light: false } }
+pub fn Look.light() -> Look { Look { ground: hex(0xFDFDFD), text: hex(0x1F2328), muted: hex(0x636468), good: hex(0x15803D), bad: hex(0xD80021), tip: hex(0xF9F9F9), is_light: true } }
 
 @derive(Copy, Eq, Show)
 pub enum Side { Left, Center, Right }
@@ -27,79 +30,161 @@ pub enum Side { Left, Center, Right }
 @derive(Copy, Eq, Show)
 pub struct Place {
     pub side: Side = .Right
-    pub x: f32 = 14.0
+    pub x: f32 = 18.0
     /// From the bottom.
-    pub y: f32 = 14.0
+    pub y: f32 = 18.0
     /// A longer text wraps.
     pub text_w: f32 = 400.0
 }
 
 const FONT: f32 = 13.0
-const END: f32 = 7.0
+const DETAIL_FONT: f32 = 11.0
+/// A longer detail wraps.
+const DETAIL_W: f32 = 360.0
+/// From the ✕ to the end of a toast with one line, and of a taller one.
+const END: f32 = 9.5
+const TALL_END: f32 = 16.0
+/// The ✕, and how tall the buttons are.
 const CLOSE: f32 = 24.0
+/// What the sign is in the middle of.
+const SIGN: f32 = 24.0
 const TIP_H: f32 = 26.0
-/// Once around, in radians.
-const TURN: f32 = 6.2831855
+/// It comes in from this size, as it fades in.
+const SMALL: f32 = 0.9
+const RISE: motion.Token = motion.Token { enter: motion.Spring { duration: 0.24, bounce: 0.0 }, exit: motion.Spring { duration: 0.12, bounce: 0.0 } }
 
-priv fn Look.of(l: Look, ink: Ink) -> ui.Color { match ink { .Text => l.text, .Muted => l.muted, .Good => l.good, .Bad => l.bad, .Own { color } => color } }
+fn Look.news(l: Look) -> ui.Color { l.info ?? hex(if l.is_light { 0x0062F6 } else { 0x2A83FF }) }
+priv fn Look.of(l: Look, ink: Ink) -> ui.Color { match ink { .Text => l.text, .Muted => l.muted, .Good => l.good, .Bad => l.bad, .Info => l.news(), .Own { color } => color } }
 
-/// A touch of a color, as a background. Light over dark shows more than dark over light.
+/// A touch of a color, as a line around something.
 priv fn Look.tint(l: Look, c: ui.Color, much: f32) -> Option<ui.Color> { .Some(c.with_alpha(if l.is_light { much } else { much * 0.45 })) }
 
-/// A button in the colors of toasts.
-priv fn button<Msg: std.Clone + std.Storable>(mut v: ui.View<Msg>, key: str, a: Action<Msg>, look: Look, ink: ui.Color, quiet: bool) {
+/// Whether it has more than one line.
+priv fn Toast.is_tall<Msg>(t: Toast<Msg>, mut v: ui.View<Msg>, place: Place) -> bool { !t.detail.is_empty() || v.measure_text(t.text, ui.Font.sized(FONT, ui.FACE_MEDIUM)) > place.text_w }
+
+/// What a toast is drawn with. All of it follows from what it says.
+struct Paint {
+    /// Of the text.
+    ink: ui.Color
+    /// Of the button that stands out.
+    act: ui.Color
+    /// Of the ✕ and the quiet button. They're gray on glass without a tint.
+    rest: ui.Color
+    is_gray: bool
+    /// The glass, with its tint in it.
+    glass: ui.Color
+}
+
+fn Look.paint<Msg>(l: Look, t: Toast<Msg>) -> Paint {
+    let (ink, act, tint): (ui.Color, ui.Color, Option<ui.Color>) = if t.is_bad { (l.bad, l.bad, .Some(l.bad)) } else {
+        match t.sign {
+            .Turning | .Ring { .. } => (l.text, l.news(), .Some(l.news()))
+            .Symbol { ink: .Info, .. } => (l.news(), l.news(), .Some(l.news()))
+            .Symbol { ink: .Own { color }, .. } => (color, color, .Some(color))
+            .Symbol { ink: .Good, .. } => (l.good, l.good, .None)
+            _ => (l.text, l.good, .None)
+        }
+    }
+    match tint {
+        .Some(c) => Paint { ink, act, rest: c, is_gray: false, glass: ui.Color.mix_srgb(l.ground, c, if l.is_light { 0.115 } else { 0.1 }) }
+        .None => Paint { ink, act, rest: l.text, is_gray: true, glass: l.ground }
+    }
+}
+
+/// The background of a button, and of a pressed one. The pointer alone changes nothing.
+priv fn Paint.fill(p: Paint, c: ui.Color, is_gray: bool, is_down: bool) -> Option<ui.Color> {
+    .Some(ui.Color.mix_srgb(p.glass, c, if is_gray { if is_down { 0.15 } else { 0.077 } } else if is_down { 0.26 } else { 0.155 }))
+}
+
+priv fn button<Msg: std.Clone + std.Storable>(mut v: ui.View<Msg>, key: str, a: Action<Msg>, p: Paint, ink: ui.Color, is_quiet: bool) {
+    // Without any, a button gets the system's.
+    let bg: Option<ui.Color> = if is_quiet { .Some(p.glass.with_alpha(0.0)) } else { p.fill(ink, false, false) }
     let st = v.style(ui.Style {
-        font: ui.Font.sized(12.5, ui.FACE_MEDIUM), corners: .Capsule, pad: ui.Insets.xy(11.0, 5.0), color: .Some(ink)
-        bg: if quiet { .Some(ui.Color.clear()) } else { look.tint(ink, 0.16) }, hover_bg: look.tint(ink, if quiet { 0.1 } else { 0.24 }), pressed_bg: look.tint(ink, 0.32)
+        font: ui.Font.sized(FONT, ui.FACE_REGULAR), corners: .Capsule, pad: ui.Insets.xy(10.25, 4.0), color: .Some(ink)
+        bg, hover_bg: bg, pressed_bg: p.fill(ink, is_quiet && p.is_gray, true)
     })
     v.button_styled(key, a.label, st, a.msg.clone())
 }
 
-priv fn ring<Msg>(mut v: ui.View<Msg>, look: Look, part: f32) {
-    v.canvas("ring", ui.Size { w: 16.0, h: 16.0 }) { mut c, _ =>
-        let mid = ui.canvas.Pt.new(8.0, 8.0)
-        c.arc(mid, 6.5, 0.0, TURN, ui.canvas.StrokeStyle { width: 2.5, ink: look.text.with_alpha(0.18) })
+priv fn ring<Msg>(mut v: ui.View<Msg>, p: Paint, part: f32) {
+    v.canvas("ring", ui.Size { w: 18.0, h: 18.0 }) { mut c, _ =>
+        let mid = ui.canvas.Pt.new(9.0, 9.0)
+        c.arc(mid, 7.5, 0.0, motion.TAU, ui.canvas.StrokeStyle { width: 3.0, ink: ui.Color.mix_srgb(p.glass, p.act, 0.25) })
         // From the top, and never quite empty.
-        let from = 0.0 - TURN / 4.0
-        c.arc(mid, 6.5, from, from + TURN * std.num.clamp<f32>(part, 0.03, 1.0), ui.canvas.StrokeStyle { width: 2.5, ink: look.good, caps: ui.CAP_ROUND })
+        let from = 0.0 - motion.TAU / 4.0
+        c.arc(mid, 7.5, from, from + motion.TAU * std.num.clamp<f32>(part, 0.03, 1.0), ui.canvas.StrokeStyle { width: 3.0, ink: p.act, caps: ui.CAP_ROUND })
     }
     v.decorative()
 }
 
-priv fn capsule<Msg: std.Clone + std.Storable>(i: Item<Msg>, close: str, mut v: ui.View<Msg>, look: Look, text_w: f32, over: str, wrap: (move Event) -> Msg) {
+/// Spokes that turn, as the system's own. Each is a short, wide arc, which turns about the middle.
+priv fn spokes<Msg>(mut v: ui.View<Msg>, p: Paint) {
+    v.canvas("s", ui.Size { w: 16.0, h: 16.0 }) { mut c, _ =>
+        for i in 0..8 {
+            let at = motion.TAU * i.to_f32() / 8.0
+            let ink = ui.Color.mix_srgb(p.glass, p.ink, 0.12 + 0.06 * i.to_f32())
+            c.arc(ui.canvas.Pt.new(8.0, 8.0), 5.75, at - 0.13, at + 0.13, ui.canvas.StrokeStyle { width: 4.5, ink, drift: .Spin { rad_per_s: motion.TAU } })
+        }
+    }
+    v.decorative()
+}
+
+priv fn capsule<Msg: std.Clone + std.Storable>(i: Item<Msg>, close: str, mut v: ui.View<Msg>, look: Look, place: Place, wrap: (move Event) -> Msg) {
     let t = i.toast
-    let ink = if t.is_bad { look.bad } else { look.text }
-    let card = v.style(ui.Style {
-        overlay: true, bg: .Some(look.ground.with_alpha(0.9)), frost: 1.0, border_w: 1.0, border: look.tint(look.text, 0.13), radius: 20.0
-        shadow_blur: 20.0, shadow_dy: 5.0, shadow_alpha: 0.28, fade_enter: true, enter_dy: 14.0, snap_children: true
-        pad: ui.Insets { left: 13.0, top: 7.0, right: END, bottom: 7.0 }
-    })
+    let p = look.paint(t)
     let font = ui.Font.sized(FONT, ui.FACE_MEDIUM)
-    v.row("card", ui.Box { w: .Hug, gap: 8.0, align: .Center, style: card }) { mut v =>
-        match t.sign {
-            .None => {}
-            .Symbol { name, ink } => v.system_symbol("i", name, 18.0, 15.0, 2, .Color { color: look.of(ink) })
-            .Turning => v.row("i", ui.Box { w: .Fixed(18.0), h: .Fixed(18.0), align: .Center, justify: .Center }) { mut v =>
-                v.describe(0, "Working")
-                ui.kit.spinner(mut v, "s", 14.0, look.text)
+    let text_w = v.measure_text(t.text, font)
+    let wraps = text_w > place.text_w
+    let small = ui.Font.sized(DETAIL_FONT, ui.FACE_REGULAR)
+    let detail_wraps = !t.detail.is_empty() && v.measure_text(t.detail, small) > DETAIL_W
+    let is_tall = t.is_tall(mut v, place)
+    // Two lines still have round ends.
+    let many = detail_wraps || text_w > place.text_w * 1.9 || (wraps && !t.detail.is_empty())
+    let size = v.spring("size-${i.key}", if i.is_small { SMALL } else { 1.0 }, RISE)
+    let card = v.style(ui.Style {
+        overlay: true, bg: .Some(p.glass.with_alpha(if look.is_light { 0.9 } else { 0.95 })), frost: 1.0, radius: if many { 16.0 } else if is_tall { 28.0 } else { 20.0 }
+        glass: .Surface, border_w: 0.5, border: .Some(ui.Color.mix_srgb(p.glass, if look.is_light { hex(0x000000) } else { hex(0xFFFFFF) }, 0.2))
+        glass_rim: .Some(ui.GlassRim { width: 0.5, glow_spread: if look.is_light { 2.0 } else { 4.0 }, glow: if look.is_light { 1.0 } else { 0.035 }, prism: 0.0, sheen: if look.is_light { 0.0 } else { 0.2 }, corner: 0.0, wash: 0.0 })
+        scale: size, anchor_x: match place.side { .Left => 0.0, .Center => 0.5, .Right => 1.0 }, anchor_y: 1.0
+        snap_children: true
+        pad: ui.Insets { left: if t.sign is .None { 16.0 } else if is_tall { 15.0 } else { 11.5 }, top: 8.0, right: if is_tall { TALL_END } else { END }, bottom: 8.0 }
+    })
+    v.row("card", ui.Box { w: .Hug, gap: 0.0, align: .Center, style: card }) { mut v =>
+        if !(t.sign is .None) {
+            v.row("i", ui.Box { w: .Fixed(SIGN + 5.0 + if is_tall { 3.0 } else { 0.0 }), h: .Fixed(SIGN) }) { mut v =>
+                v.row("in", ui.Box { w: .Fixed(SIGN), h: .Fixed(SIGN), align: .Center, justify: .Center }) { mut v =>
+                    match t.sign {
+                        .None => {}
+                        .Symbol { name, ink } => v.system_symbol("i", name, SIGN, 16.0, 1, .Color { color: look.of(ink) })
+                        .Turning => { v.describe(0, "Working"); spokes(mut v, p) }
+                        .Ring { part } => ring(mut v, p, part)
+                    }
+                }
             }
-            .Ring { part } => v.row("i", ui.Box { w: .Fixed(18.0), h: .Fixed(18.0), align: .Center, justify: .Center }) { mut v => ring(mut v, look, part) }
         }
-        let st = v.style(ui.Style { font, color: .Some(ink) })
-        if v.measure_text(t.text, font) > text_w {
-            v.col("w", ui.Box { w: .Fixed(text_w), pad: ui.Insets.xy(0.0, 3.0) }) { mut v => v.text_box("t", t.text, .Fill, .Hug, st) }
-        } else { v.text("t", t.text, st) }
+        let st = v.style(ui.Style { font, color: .Some(p.ink) })
+        v.col("w", ui.Box { w: .Hug, gap: 1.5, pad: ui.Insets.xy(0.0, if !is_tall { 0.0 } else if t.detail.is_empty() { 4.0 } else { 5.0 }) }) { mut v =>
+            if wraps { v.col("t", ui.Box { w: .Fixed(place.text_w) }) { mut v => v.text_box("t", t.text, .Fill, .Hug, st) } } else { v.text("t", t.text, st) }
+            if !t.detail.is_empty() {
+                let faint = ui.Color.mix_srgb(p.glass, hex(if look.is_light { 0x000000 } else { 0xFFFFFF }), if look.is_light { 0.435 } else { 0.38 })
+                let st = v.style(ui.Style { font: small, color: .Some(faint) })
+                if detail_wraps { v.col("d", ui.Box { w: .Fixed(DETAIL_W) }) { mut v => v.text_box("d", t.detail, .Fill, .Hug, st) } } else { v.text("d", t.detail, st) }
+            }
+        }
         if !t.note.is_empty() {
-            v.row("n", ui.Box { w: .Fixed(36.0), justify: .End }) { mut v => v.text("t", t.note, v.style(ui.Style { font: ui.Font.sized(FONT, ui.FACE_REGULAR), color: .Some(look.muted) })) }
+            // As wide as the longest part there is, so that nothing moves as it grows.
+            let w = std.num.max<f32>(v.measure_text("100%", font), v.measure_text(t.note, font))
+            v.row("n", ui.Box { w: .Fixed(w + 7.0), justify: .End }) { mut v => v.text("t", t.note, st) }
         }
-        v.row("do", ui.Box { w: .Hug, h: .Fixed(CLOSE), gap: 5.0, align: .Center, pad: ui.Insets { left: 4.0 } }) { mut v =>
-            if t.more is .Some(a) { button(mut v, "more", a, look, look.muted, true) }
-            if t.act is .Some(a) { button(mut v, "act", a, look, if t.is_bad { look.bad } else { look.good }, false) }
-            let st = v.style(ui.Style { corners: .Circle, bg: look.tint(look.text, 0.07), hover_bg: look.tint(look.text, 0.13), pressed_bg: look.tint(look.text, 0.2) })
+        v.row("do", ui.Box { w: .Hug, h: .Fixed(CLOSE), gap: 6.0, align: .Center, pad: ui.Insets { left: 12.5 } }) { mut v =>
+            if t.more is .Some(a) { button(mut v, "more", a, p, p.rest, true) }
+            if t.act is .Some(a) { button(mut v, "act", a, p, p.act, false) }
+            let bg = p.fill(p.rest, p.is_gray, false)
+            let st = v.style(ui.Style { corners: .Circle, bg, hover_bg: bg, pressed_bg: p.fill(p.rest, p.is_gray, true) })
             v.row("x", ui.Box { w: .Fixed(CLOSE), h: .Fixed(CLOSE), align: .Center, justify: .Center, style: st }) { mut v =>
                 v.on_click(if t.close is .Some(a) { a.msg.clone() } else { wrap(.Close { key: i.key.clone() }) })
                 v.describe(0, t.close_label())
-                v.system_symbol("s", "xmark", 14.0, 10.0, 3, .Color { color: look.muted })
+                v.system_symbol("s", "xmark", 16.0, 10.0, 2, .Color { color: p.rest })
             }
             // Only what changes something is worth a message: the pointer moves a lot.
             v.on_input { move ev => match ev.kind {
@@ -109,24 +194,19 @@ priv fn capsule<Msg: std.Clone + std.Storable>(i: Item<Msg>, close: str, mut v: 
             } }
         }
     }
-    v.on_input { move ev => match ev.kind {
-        .Move => if over == i.key { .Pass } else { .Send(wrap(.Over { key: i.key.clone(), on: true })) }
-        .Leave | .Cancel => .Send(wrap(.Over { key: i.key.clone(), on: false }))
-        _ => .Pass
-    } }
 }
 
 fn Toast.close_label<Msg>(t: Toast<Msg>) -> str { if t.close is .Some(a) { a.label.clone() } else { "Dismiss" } }
 
 /// What the ✕ does, above it. It takes no room, so nothing moves for it.
-priv fn tip<Msg>(label: str, mut v: ui.View<Msg>, look: Look) {
+priv fn tip<Msg>(label: str, end: f32, mut v: ui.View<Msg>, look: Look) {
     let font = ui.Font.sized(12.0, ui.FACE_MEDIUM)
     let w = v.measure_text(label, font) + 20.0
-    let right = std.num.max<f32>(0.0, END + (CLOSE - w) / 2.0)
+    let right = std.num.max<f32>(0.0, end + (CLOSE - w) / 2.0)
     v.row("tip", ui.Box { h: .Fixed(0.0), justify: .End, align: .End, pad: ui.Insets { right } }) { mut v =>
         v.col("over", ui.Box { w: .Hug, h: .Fixed(TIP_H + 6.0), style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
-            let st = v.style(ui.Style { bg: .Some(look.tip), border_w: 1.0, border: look.tint(look.text, 0.3), radius: 6.0, pad: ui.Insets.xy(9.0, 0.0), shadow_blur: 14.0, shadow_dy: 4.0, shadow_alpha: 0.4 })
-            v.row("t", ui.Box { w: .Hug, h: .Fixed(TIP_H), align: .Center, style: st }) { mut v => v.text("t", label, v.style(ui.Style { font, color: .Some(look.text) })) }
+            let st = v.style(ui.Style { bg: .Some(look.tip), border_w: 1.0, border: look.tint(look.text, 0.3), radius: 7.0, pad: ui.Insets.xy(9.0, 0.0), shadow_blur: 14.0, shadow_dy: 4.0, shadow_alpha: 0.4 })
+            v.row("t", ui.Box { w: .Hug, h: .Fixed(TIP_H), align: .Center, style: st }) { mut v => v.text("t", label, v.style(ui.Style { font, color: .Some(look.muted) })) }
             // The button already says this to screen readers.
             v.decorative()
         }
@@ -136,17 +216,23 @@ priv fn tip<Msg>(label: str, mut v: ui.View<Msg>, look: Look) {
 /// Draws the toasts over what's below them, which stays as clickable as it was beside them. Call it last in a `stack`
 /// that fills the window, or the part of it they belong to. `wrap` is the same as for [[Toasts.run]].
 pub fn Toasts.draw<Msg: std.Clone + std.Storable>(t: Toasts<Msg>, mut v: ui.View<Msg>, look: Look, place: Place, wrap: (move Event) -> Msg) {
-    if t.all.is_empty() { return }
     let align: ui.Align = match place.side { .Left => .Start, .Center => .Center, .Right => .End }
     let pad = ui.Insets { left: place.x, top: place.y, right: place.x, bottom: place.y }
+    // Also there without any toast: only what comes into something that was there fades in.
     v.col("toasts", ui.Box { h: .Fill, justify: .End, align, gap: 8.0, pad, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
         for stays in [true, false] {
             for i in t.all {
                 if (i.toast.stay is .Always) != stays { continue }
-                v.col(i.key, ui.Box { w: .Hug }) { mut v =>
-                    if t.tip_shown && t.close == i.key { tip(i.toast.close_label(), mut v, look) }
-                    capsule(i, t.close, mut v, look, place.text_w, t.over, wrap)
+                // It takes the pointer at its full size, also while it's drawn smaller.
+                v.col(i.key, ui.Box { w: .Hug, style: v.style(ui.Style { overlay: true, fade_enter: true, fade_exit: true, transition: .Curve(RISE.enter) }) }) { mut v =>
+                    if t.tip_shown && t.close == i.key { tip(i.toast.close_label(), if i.toast.is_tall(mut v, place) { TALL_END } else { END }, mut v, look) }
+                    capsule(i, t.close, mut v, look, place, wrap)
                 }
+                v.on_input { move ev => match ev.kind {
+                    .Move => if t.over == i.key { .Pass } else { .Send(wrap(.Over { key: i.key.clone(), on: true })) }
+                    .Leave | .Cancel => .Send(wrap(.Over { key: i.key.clone(), on: false }))
+                    _ => .Pass
+                } }
             }
         }
     }

@@ -36,11 +36,11 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Done => s.toasts.tell(toast.done("Copied the link"))
         .Busy => s.toasts.tell(toast.busy("Sending your review"))
         .Hint => s.toasts.tell(toast.hint("Finish what you're writing first"))
-        .Bad => s.toasts.tell(toast.Toast<Msg> { act: toast.action("Try again", .Busy), ..toast.bad("Couldn't reach the server") })
+        .Bad => s.toasts.tell(toast.Toast<Msg> { act: toast.action("Try again", .Busy), detail: "The connection was lost. Nothing was sent.", ..toast.bad("Couldn't reach the server") })
         .Long => s.toasts.put("long", toast.bad("The new version didn't start, so this one is back in its place. Nothing of yours was changed, and it won't be offered again."))
         .Found => {
             s.gets = false
-            s.toasts.put(UPDATE, toast.Toast<Msg> { sign: .Symbol { name: "arrow.down.app.fill", ink: .Good }, text: "Example 2.0.0 is out", stay: .Always, more: toast.action("What's new", .Hint), act: toast.action("Download", .Get), close: toast.action("Later", .Later) })
+            s.toasts.put(UPDATE, toast.Toast<Msg> { sign: .Symbol { name: "arrow.down.app.fill", ink: .Info }, text: "Example 2.0.0 is out", stay: .Always, more: toast.action("What's new", .Hint), act: toast.action("Download", .Get), close: toast.action("Later", .Later) })
         }
         .Get => { s.gets = true; s.toasts.put(UPDATE, update_toast(0)); cmds.after(std.time.millis(60), .Part(2)) }
         .Part(n) => if s.gets {

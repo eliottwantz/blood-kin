@@ -1,8 +1,8 @@
 /// Small messages in a bottom corner of a window, for apps made with Blood's `ui`.
 Package {
     name: "toast"
-    version: "0.2.2"
+    version: "0.3.0"
     src: "src"
     caps: []
-    deps: [Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }]
+    deps: [Dep { name: "motion", source: .Blood }, Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }]
 }

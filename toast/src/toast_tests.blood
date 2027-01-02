@@ -195,10 +195,47 @@ test "they are on their side, and long texts wrap" {
         s.t.tell(done("Copied"))
         show(mut w, s)
         let r = spot(w, TOLD)
-        assert r.y + r.h == 486.0
-        assert match side { .Left => r.x == 14.0, .Center => std.f32.abs(r.x + r.w / 2.0 - 400.0) < 1.0, .Right => r.x + r.w == 786.0 }
+        assert r.y + r.h == 482.0
+        assert match side { .Left => r.x == 18.0, .Center => std.f32.abs(r.x + r.w / 2.0 - 400.0) < 1.0, .Right => r.x + r.w == 782.0 }
         s.t.tell(bad("The new version didn't start, so this one is back in its place. Nothing of yours was changed, and it won't be offered again."))
         show(mut w, s)
         assert spot(w, TOLD).h > r.h && spot(w, TOLD).w < 520.0
     }
+}
+
+priv fn sign(l: Look, ink: Ink) -> Paint { l.paint(Toast<M> { sign: .Symbol { name: "circle", ink }, text: "A" }) }
+
+test "the sign sets the color, and only news, work and errors tint the toast" {
+    for l in [Look.dark(), Look.light()] {
+        let (news, good, plain, work, wrong) = (sign(l, .Info), sign(l, .Good), sign(l, .Muted), l.paint(busy<M>("A")), l.paint(bad<M>("A")))
+        assert news.ink == l.news() && news.act == l.news() && news.glass != l.ground
+        assert good.ink == l.good && good.act == l.good && good.glass == l.ground && good.rest == l.text
+        assert plain.ink == l.text && plain.glass == l.ground
+        assert work.ink == l.text && work.glass == news.glass
+        assert wrong.ink == l.bad && wrong.rest == l.bad && wrong.glass != l.ground
+    }
+    assert Look { info: .Some(ui.Color.from_rgb(0xFFFFFF, 1.0)), ..Look.dark() }.news() == ui.Color.from_rgb(0xFFFFFF, 1.0)
+}
+
+test "a new one grows once, and what takes its place doesn't" {
+    let t = Toasts<M> {}
+    let cmds = ui.Cmds.new<M>()
+    t.tell(done("A"))
+    assert !t.all[0].is_small
+    t.run(mut cmds) { move e => .E(move e) }
+    assert t.all[0].is_small
+    t.take(.Up { key: TOLD })
+    t.tell(done("B"))
+    t.run(mut cmds) { move e => .E(move e) }
+    assert !t.all[0].is_small
+}
+
+test "a detail makes it taller" {
+    let (w, s) = (scene(), S {})
+    s.t.tell(bad("It failed"))
+    show(mut w, s)
+    let h = spot(w, TOLD).h
+    s.t.tell(Toast<M> { detail: "The connection was lost", ..bad("It failed") })
+    show(mut w, s)
+    assert h == 40.0 && std.f32.abs(spot(w, TOLD).h - 56.0) < 2.0
 }

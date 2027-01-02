@@ -18,7 +18,7 @@ It needs nothing else from blood-kin. It works with Blood 0.0.30, on Apple silic
 Add it to `package.blood`, and run `blood pkg lock`:
 
 ```blood
-Dep { name: "toast", source: .Git { url: "https://github.com/eliottwantz/blood-kin.git", tag: "v0.2.2", path: "toast" }, allow_ffi: true }
+Dep { name: "toast", source: .Git { url: "https://github.com/eliottwantz/blood-kin.git", tag: "v0.3.0", path: "toast" }, allow_ffi: true }
 ```
 
 The app keeps the toasts in its state, and has one message for what happens to them:
@@ -71,9 +71,13 @@ s.toasts.put("update", toast.Toast<Msg> {
 ```
 
 - `act` is the button that stands out, and `more` the quiet one. They send your message, and don't take the toast away.
+- The sign sets the color: `.Info` is for news and tints the toast blue, as a spinner and a ring do, and `.Good` is for what
+  worked out. What `is_bad` is red.
+- `detail` is a smaller line under the text, such as why it went wrong.
 - `close` is what the ✕ does, and what it's called when the pointer rests on it. Without one, it takes the toast away.
 - Those with `stay: .Always` are above the ones that leave. At most five that leave are up: the oldest makes room.
 
-`Look` has the colors: start from `Look.dark()` or `Look.light()`, or fill it from your theme. `Place` has the side
+`Look` has the colors: start from `Look.dark()` or `Look.light()`, or fill it from your theme. Without an
+`info`, news is blue. `Place` has the side
 (`.Left`, `.Center` or `.Right`), the distance from the edges, and how wide a text gets before it wraps. They're always at
 the bottom.
